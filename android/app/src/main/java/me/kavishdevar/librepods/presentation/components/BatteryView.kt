@@ -58,15 +58,12 @@ fun BatteryView(
     budsRes: Int,
     caseRes: Int
 ) {
-    val left = batteryList.find { it.component == BatteryComponent.LEFT }
-    val right = batteryList.find { it.component == BatteryComponent.RIGHT }
-    val case = batteryList.find { it.component == BatteryComponent.CASE }
+    val left = batteryList.find { it.component == BatteryComponent.LEFT && it.isAvailable }
+    val right = batteryList.find { it.component == BatteryComponent.RIGHT && it.isAvailable }
+    val case = batteryList.find { it.component == BatteryComponent.CASE && it.isAvailable }
 
-    val leftLevel = left?.level ?: 0
-    val rightLevel = right?.level ?: 0
-    val caseLevel = case?.level ?: 0
-
-    val isSingleDisplay = left?.status == right?.status && (leftLevel - rightLevel) in -3..3
+    val isSingleDisplay = left != null && right != null &&
+        left.status == right.status && (left.level - right.level) in -3..3
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -105,30 +102,30 @@ fun BatteryView(
                 ) {
                     if (isSingleDisplay) {
                         BatteryIndicator(
-                            leftLevel.coerceAtMost(rightLevel),
-                            left?.status ?: BatteryStatus.NOT_CHARGING
+                            minOf(left.level, right.level),
+                            left.status
                         )
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            if (leftLevel > 0 || left?.status != BatteryStatus.DISCONNECTED) {
+                            if (left != null) {
                                 BatteryIndicator(
-                                    leftLevel,
-                                    left?.status ?: BatteryStatus.NOT_CHARGING,
+                                    left.level,
+                                    left.status,
                                     "\uDBC6\uDCE5"
                                 )
                             }
 
-                            if (leftLevel > 0 && rightLevel > 0) {
+                            if (left != null && right != null) {
                                 Spacer(modifier = Modifier.width(16.dp))
                             }
 
-                            if (rightLevel > 0 || right?.status != BatteryStatus.DISCONNECTED) {
+                            if (right != null) {
                                 BatteryIndicator(
-                                    rightLevel,
-                                    right?.status ?: BatteryStatus.NOT_CHARGING,
+                                    right.level,
+                                    right.status,
                                     "\uDBC6\uDCE8"
                                 )
                             }
@@ -161,10 +158,10 @@ fun BatteryView(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (caseLevel > 0 || case?.status != BatteryStatus.DISCONNECTED) {
+                    if (case != null) {
                         BatteryIndicator(
-                            caseLevel,
-                            case?.status ?: BatteryStatus.NOT_CHARGING,
+                            case.level,
+                            case.status,
                             prefix = if (!isSingleDisplay) "\uDBC3\uDE6C" else ""
                         )
                     }

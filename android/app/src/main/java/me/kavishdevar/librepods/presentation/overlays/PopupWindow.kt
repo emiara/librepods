@@ -49,7 +49,9 @@ import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.data.AirPodsNotifications
 import me.kavishdevar.librepods.data.Battery
 import me.kavishdevar.librepods.data.BatteryComponent
-import me.kavishdevar.librepods.data.BatteryStatus
+
+internal fun Battery?.popupLabel(icon: String): String =
+    if (this != null && isAvailable) "$icon    ${level}%" else ""
 
 @SuppressLint("InflateParams", "ClickableViewAccessibility")
 class PopupWindow(
@@ -219,29 +221,9 @@ class PopupWindow(
         val batteryRightText = mView.findViewById<TextView>(R.id.right_battery)
         val batteryCaseText = mView.findViewById<TextView>(R.id.case_battery)
 
-        batteryLeftText.text = batteryList.find { it.component == BatteryComponent.LEFT }?.let {
-            if (it.status != BatteryStatus.DISCONNECTED) {
-                "\uDBC3\uDC8E    ${it.level}%"
-            } else {
-                ""
-            }
-        } ?: ""
-
-        batteryRightText.text = batteryList.find { it.component == BatteryComponent.RIGHT }?.let {
-            if (it.status != BatteryStatus.DISCONNECTED) {
-                "\uDBC3\uDC8D    ${it.level}%"
-            } else {
-                ""
-            }
-        } ?: ""
-
-        batteryCaseText.text = batteryList.find { it.component == BatteryComponent.CASE }?.let {
-            if (it.status != BatteryStatus.DISCONNECTED) {
-                "\uDBC3\uDE6C    ${it.level}%"
-            } else {
-                ""
-            }
-        } ?: ""
+        batteryLeftText.text = batteryList.find { it.component == BatteryComponent.LEFT }.popupLabel("\uDBC3\uDC8E")
+        batteryRightText.text = batteryList.find { it.component == BatteryComponent.RIGHT }.popupLabel("\uDBC3\uDC8D")
+        batteryCaseText.text = batteryList.find { it.component == BatteryComponent.CASE }.popupLabel("\uDBC3\uDE6C")
     }
 
     @SuppressLint("SetTextI18s")

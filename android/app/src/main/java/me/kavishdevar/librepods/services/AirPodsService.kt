@@ -242,6 +242,17 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private val bleStatusListener = object : BLEManager.AirPodsStatusListener {
+        private fun setBleBattery(device: BLEManager.AirPodsStatus) {
+            batteryNotification.setBatteryDirect(
+                leftLevel = device.leftBattery,
+                leftCharging = device.isLeftCharging,
+                rightLevel = device.rightBattery,
+                rightCharging = device.isRightCharging,
+                caseLevel = device.caseBattery,
+                caseCharging = device.isCaseCharging
+            )
+        }
+
         @SuppressLint("NewApi")
         override fun onDeviceStatusChanged(
             device: BLEManager.AirPodsStatus, previousStatus: BLEManager.AirPodsStatus?
@@ -259,21 +270,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             }
             Log.d(TAG, "Device status changed")
             if (BluetoothConnectionManager.aacpSocket?.isConnected == true) return
-            val leftLevel = bleManager.getMostRecentStatus()?.leftBattery ?: 0
-            val rightLevel = bleManager.getMostRecentStatus()?.rightBattery ?: 0
-            val caseLevel = bleManager.getMostRecentStatus()?.caseBattery ?: 0
-            val leftCharging = bleManager.getMostRecentStatus()?.isLeftCharging
-            val rightCharging = bleManager.getMostRecentStatus()?.isRightCharging
-            val caseCharging = bleManager.getMostRecentStatus()?.isCaseCharging
-
-            batteryNotification.setBatteryDirect(
-                leftLevel = leftLevel,
-                leftCharging = leftCharging == true,
-                rightLevel = rightLevel,
-                rightCharging = rightCharging == true,
-                caseLevel = caseLevel,
-                caseCharging = caseCharging == true
-            )
+            setBleBattery(device)
             updateBattery()
         }
 
@@ -286,28 +283,18 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         ) {
             if (lidOpen) {
                 Log.d(TAG, "Lid opened")
+                val bleStatus = if (BluetoothConnectionManager.aacpSocket?.isConnected == true) {
+                    null
+                } else {
+                    bleManager.getMostRecentStatus()
+                }
+                if (bleStatus != null) setBleBattery(bleStatus)
                 showPopup(
                     this@AirPodsService,
                     getSharedPreferences("settings", MODE_PRIVATE).getString("name", "AirPods Pro")
                         ?: "AirPods"
                 )
-                if (BluetoothConnectionManager.aacpSocket?.isConnected == true) return
-                val leftLevel = bleManager.getMostRecentStatus()?.leftBattery ?: 0
-                val rightLevel = bleManager.getMostRecentStatus()?.rightBattery ?: 0
-                val caseLevel = bleManager.getMostRecentStatus()?.caseBattery ?: 0
-                val leftCharging = bleManager.getMostRecentStatus()?.isLeftCharging
-                val rightCharging = bleManager.getMostRecentStatus()?.isRightCharging
-                val caseCharging = bleManager.getMostRecentStatus()?.isCaseCharging
-
-                batteryNotification.setBatteryDirect(
-                    leftLevel = leftLevel,
-                    leftCharging = leftCharging == true,
-                    rightLevel = rightLevel,
-                    rightCharging = rightCharging == true,
-                    caseLevel = caseLevel,
-                    caseCharging = caseCharging == true
-                )
-                sendBatteryBroadcast()
+                if (bleStatus != null) sendBatteryBroadcast()
             } else {
                 Log.d(TAG, "Lid closed")
             }
@@ -326,21 +313,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         override fun onBatteryChanged(device: BLEManager.AirPodsStatus) {
             if (BluetoothConnectionManager.aacpSocket?.isConnected == true) return
-            val leftLevel = bleManager.getMostRecentStatus()?.leftBattery ?: 0
-            val rightLevel = bleManager.getMostRecentStatus()?.rightBattery ?: 0
-            val caseLevel = bleManager.getMostRecentStatus()?.caseBattery ?: 0
-            val leftCharging = bleManager.getMostRecentStatus()?.isLeftCharging
-            val rightCharging = bleManager.getMostRecentStatus()?.isRightCharging
-            val caseCharging = bleManager.getMostRecentStatus()?.isCaseCharging
-
-            batteryNotification.setBatteryDirect(
-                leftLevel = leftLevel,
-                leftCharging = leftCharging == true,
-                rightLevel = rightLevel,
-                rightCharging = rightCharging == true,
-                caseLevel = caseLevel,
-                caseCharging = caseCharging == true
-            )
+            setBleBattery(device)
             updateBattery()
             Log.d(TAG, "Battery changed")
         }
@@ -880,7 +853,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     )
                 }
 
-                if (batteryNotification.getBattery()[0].status == BatteryStatus.CHARGING && batteryNotification.getBattery()[1].status == BatteryStatus.CHARGING) {
+                if (batteryNotification.bothPodsCharging) {
                     disconnectAudio(this@AirPodsService, device)
                 } else {
                     connectAudio(this@AirPodsService, device)
@@ -1845,50 +1818,23 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     fun setBatteryMetadata() {
         if (checkSelfPermission("android.permission.BLUETOOTH_PRIVILEGED") != PackageManager.PERMISSION_GRANTED) {
-            device?.let { it ->
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_CASE_BATTERY,
-                    batteryNotification.getBattery()
-                        .find { it.component == BatteryComponent.CASE }?.level.toString()
-                        .toByteArray()
-                )
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_CASE_CHARGING,
-                    (if (batteryNotification.getBattery()
-                            .find { it.component == BatteryComponent.CASE }?.status == BatteryStatus.CHARGING
-                    ) "1".toByteArray() else "0".toByteArray())
-                )
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_LEFT_BATTERY,
-                    batteryNotification.getBattery()
-                        .find { it.component == BatteryComponent.LEFT }?.level.toString()
-                        .toByteArray()
-                )
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_LEFT_CHARGING,
-                    (if (batteryNotification.getBattery()
-                            .find { it.component == BatteryComponent.LEFT }?.status == BatteryStatus.CHARGING
-                    ) "1".toByteArray() else "0".toByteArray())
-                )
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_RIGHT_BATTERY,
-                    batteryNotification.getBattery()
-                        .find { it.component == BatteryComponent.RIGHT }?.level.toString()
-                        .toByteArray()
-                )
-                SystemApisUtils.setMetadata(
-                    it,
-                    it.METADATA_UNTETHERED_RIGHT_CHARGING,
-                    (if (batteryNotification.getBattery()
-                            .find { it.component == BatteryComponent.RIGHT }?.status == BatteryStatus.CHARGING
-                    ) "1".toByteArray() else "0".toByteArray())
-                )
+            val device = device ?: return
+            val batteries = batteryNotification.getBattery()
+            fun setComponent(component: Int, levelKey: Int, chargingKey: Int) {
+                val battery = batteries.find { it.component == component && it.isAvailable } ?: return
+                SystemApisUtils.setMetadata(device, levelKey, battery.level.toString().toByteArray())
+                val charging = if (battery.status == BatteryStatus.CHARGING) "1" else "0"
+                SystemApisUtils.setMetadata(device, chargingKey, charging.toByteArray())
             }
+            setComponent(
+                BatteryComponent.CASE, device.METADATA_UNTETHERED_CASE_BATTERY, device.METADATA_UNTETHERED_CASE_CHARGING
+            )
+            setComponent(
+                BatteryComponent.LEFT, device.METADATA_UNTETHERED_LEFT_BATTERY, device.METADATA_UNTETHERED_LEFT_CHARGING
+            )
+            setComponent(
+                BatteryComponent.RIGHT, device.METADATA_UNTETHERED_RIGHT_BATTERY, device.METADATA_UNTETHERED_RIGHT_CHARGING
+            )
         }
     }
 
@@ -1907,12 +1853,10 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             )
             it.setOnClickPendingIntent(R.id.battery_widget, openActivityIntent)
 
-            val leftBattery =
-                batteryNotification.getBattery().find { it.component == BatteryComponent.LEFT }
-            val rightBattery =
-                batteryNotification.getBattery().find { it.component == BatteryComponent.RIGHT }
-            val caseBattery =
-                batteryNotification.getBattery().find { it.component == BatteryComponent.CASE }
+            val batteries = batteryNotification.getBattery().filter { it.isAvailable }
+            val leftBattery = batteries.find { it.component == BatteryComponent.LEFT }
+            val rightBattery = batteries.find { it.component == BatteryComponent.RIGHT }
+            val caseBattery = batteries.find { it.component == BatteryComponent.CASE }
 
             it.setTextViewText(R.id.left_battery_widget, leftBattery?.let {
                 "${it.level}%"
@@ -2058,7 +2002,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     .setContentTitle(airpodsName ?: config.deviceName).setContentText(
                         """${
                         batteryList?.find { it.component == BatteryComponent.LEFT }?.let {
-                            if (it.status != BatteryStatus.DISCONNECTED) {
+                            if (it.isAvailable) {
                                 "L: ${if (it.status == BatteryStatus.CHARGING) "⚡" else ""} ${it.level}%"
                             } else {
                                 ""
@@ -2066,7 +2010,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                         } ?: ""
                     } ${
                         batteryList?.find { it.component == BatteryComponent.RIGHT }?.let {
-                            if (it.status != BatteryStatus.DISCONNECTED) {
+                            if (it.isAvailable) {
                                 "R: ${if (it.status == BatteryStatus.CHARGING) "⚡" else ""} ${it.level}%"
                             } else {
                                 ""
@@ -2074,7 +2018,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                         } ?: ""
                     } ${
                         batteryList?.find { it.component == BatteryComponent.CASE }?.let {
-                            if (it.status != BatteryStatus.DISCONNECTED) {
+                            if (it.isAvailable) {
                                 "Case: ${if (it.status == BatteryStatus.CHARGING) "⚡" else ""} ${it.level}%"
                             } else {
                                 ""
@@ -2244,19 +2188,9 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     fun broadcastBatteryInformation() {
         if (device == null || checkSelfPermission("android.permission.INTERACT_ACROSS_USERS") != PackageManager.PERMISSION_GRANTED) return
 
-        val batteryList = batteryNotification.getBattery()
-        val leftBattery = batteryList.find { it.component == BatteryComponent.LEFT }
-        val rightBattery = batteryList.find { it.component == BatteryComponent.RIGHT }
-
-        // Calculate unified battery level (minimum of left and right)
-        val batteryUnified = minOf(
-            leftBattery?.level ?: 100, rightBattery?.level ?: 100
-        )
-
-        // Check charging status
-        val isLeftCharging = leftBattery?.status == BatteryStatus.CHARGING
-        val isRightCharging = rightBattery?.status == BatteryStatus.CHARGING
-        isLeftCharging && isRightCharging
+        val batteryUnified = batteryNotification.getBattery()
+            .filter { it.isAvailable && (it.component == BatteryComponent.LEFT || it.component == BatteryComponent.RIGHT) }
+            .minOfOrNull { it.level } ?: return
 
         // Create arguments for vendor-specific event
         val arguments = arrayOf<Any>(

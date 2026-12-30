@@ -47,6 +47,9 @@ object BatteryStatus {
 
 @Parcelize
 data class Battery(val component: Int, val level: Int, val status: Int) : Parcelable {
+    val isAvailable: Boolean
+        get() = status != BatteryStatus.DISCONNECTED && level in 0..100
+
     fun getComponentName(): String? {
         return when (component) {
             BatteryComponent.LEFT -> "LEFT"
@@ -172,39 +175,31 @@ class AirPodsNotifications {
             return data.joinToString("") { "%02x".format(it) }.startsWith("040004000400")
         }
 
+        // Audio routing depends on charging flags even when the level is unavailable.
+        val bothPodsCharging: Boolean
+            get() = first.status == BatteryStatus.CHARGING && second.status == BatteryStatus.CHARGING
+
         fun setBatteryDirect(
-            leftLevel: Int,
+            leftLevel: Int?,
             leftCharging: Boolean,
-            rightLevel: Int,
+            rightLevel: Int?,
             rightCharging: Boolean,
-            caseLevel: Int,
+            caseLevel: Int?,
             caseCharging: Boolean
         ) {
-            first = Battery(BatteryComponent.LEFT, leftLevel, if (leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
-            second = Battery(BatteryComponent.RIGHT, rightLevel, if (rightCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
-            case = Battery(BatteryComponent.CASE, caseLevel, if (caseCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
+            fun reading(component: Int, level: Int?, charging: Boolean): Battery {
+                if (level == null) return Battery(component, 0, BatteryStatus.DISCONNECTED)
+                return Battery(component, level, if (charging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
+            }
+            first = reading(BatteryComponent.LEFT, leftLevel, leftCharging)
+            second = reading(BatteryComponent.RIGHT, rightLevel, rightCharging)
+            case = reading(BatteryComponent.CASE, caseLevel, caseCharging)
         }
 
         fun setBattery(data: ByteArray) {
             if (data.size != 22) {
                 return
             }
-//            first = if (data[10].toInt() == BatteryStatus.DISCONNECTED) {
-//                Battery(first.component, first.level, data[10].toInt())
-//            } else {
-//                Battery(data[7].toInt(), data[9].toInt(), data[10].toInt())
-//            }
-//            second = if (data[15].toInt() == BatteryStatus.DISCONNECTED) {
-//                Battery(second.component, second.level, data[15].toInt())
-//            } else {
-//                Battery(data[12].toInt(), data[14].toInt(), data[15].toInt())
-//            }
-//            case = if (data[20].toInt() == BatteryStatus.DISCONNECTED && case.status != BatteryStatus.DISCONNECTED) {
-//                Battery(case.component, case.level, data[20].toInt())
-//            } else {
-//                Battery(data[17].toInt(), data[19].toInt(), data[20].toInt())
-//            }
-//            sometimes it shows battery as -1%, just skip all that and set it normally
             first = Battery(
                 data[7].toInt(), data[9].toInt(), data[10].toInt()
             )
@@ -216,10 +211,13 @@ class AirPodsNotifications {
             )
         }
 
+        private fun Battery.validated(): Battery =
+            if (level in 0..100) this else Battery(component, 0, BatteryStatus.DISCONNECTED)
+
         fun getBattery(): List<Battery> {
             val left = if (first.component == BatteryComponent.LEFT) first else second
             val right = if (first.component == BatteryComponent.LEFT) second else first
-            return listOf(left, right, case)
+            return listOf(left.validated(), right.validated(), case.validated())
         }
     }
 

@@ -84,7 +84,6 @@ class BLEManager(private val context: Context) {
     private var lastBroadcastTime: Long = 0
     private val processedAddresses = mutableSetOf<String>()
 
-    private val lastValidCaseBatteryMap = mutableMapOf<String, Int>()
     private val modelNames = mapOf(
         0x0E20 to "AirPods Pro",
         0x1420 to "AirPods Pro 2",
@@ -243,12 +242,6 @@ class BLEManager(private val context: Context) {
         }
     }
 
-    private fun formatBattery(byteVal: Int): Pair<Boolean, Int> {
-        val charging = (byteVal and 0x80) != 0
-        val level = byteVal and 0x7F
-        return Pair(charging, level)
-    }
-
     private fun processScanResult(result: ScanResult) {
         try {
             val scanRecord = result.scanRecord ?: return
@@ -355,18 +348,11 @@ class BLEManager(private val context: Context) {
         val leftByteIndex = if (isFlipped) 2 else 1
         val rightByteIndex = if (isFlipped) 1 else 2
 
-        val (isLeftCharging, leftBattery) = formatBattery(decrypted[leftByteIndex].toInt() and 0xFF)
-        val (isRightCharging, rightBattery) = formatBattery(decrypted[rightByteIndex].toInt() and 0xFF)
-
-        val rawCaseBatteryByte = decrypted[3].toInt() and 0xFF
-        val (isCaseCharging, rawCaseBattery) = formatBattery(rawCaseBatteryByte)
-
-        val caseBattery = if (rawCaseBatteryByte == 0xFF || (isCaseCharging && rawCaseBattery == 127)) {
-            lastValidCaseBatteryMap[address]
-        } else {
-            lastValidCaseBatteryMap[address] = rawCaseBattery
-            rawCaseBattery
-        }
+        val left = decodeBleBattery(decrypted[leftByteIndex])
+        val right = decodeBleBattery(decrypted[rightByteIndex])
+        val case = decodeBleBattery(decrypted[3])
+        // Keep the last case reading only while this address is still tracked.
+        val previous = deviceStatusMap[address]
 
         val lidOpen = ((lid shr 3) and 0x01) == 0
 
@@ -375,14 +361,14 @@ class BLEManager(private val context: Context) {
             lastSeen = System.currentTimeMillis(),
             paired = paired,
             model = model,
-            leftBattery = leftBattery,
-            rightBattery = rightBattery,
-            caseBattery = caseBattery,
+            leftBattery = left?.level,
+            rightBattery = right?.level,
+            caseBattery = case?.level ?: previous?.caseBattery,
             isLeftInEar = isLeftInEar,
             isRightInEar = isRightInEar,
-            isLeftCharging = isLeftCharging,
-            isRightCharging = isRightCharging,
-            isCaseCharging = isCaseCharging,
+            isLeftCharging = left?.charging == true,
+            isRightCharging = right?.charging == true,
+            isCaseCharging = case?.charging ?: (previous?.isCaseCharging == true),
             lidOpen = lidOpen,
             color = color,
             connectionState = conn
@@ -495,4 +481,13 @@ class BLEManager(private val context: Context) {
         private const val STALE_DEVICE_TIMEOUT_MS = 15000L
         private const val LID_CLOSE_TIMEOUT_MS = 2500L
     }
+}
+
+internal data class BleBattery(val level: Int, val charging: Boolean)
+
+internal fun decodeBleBattery(raw: Byte): BleBattery? {
+    // Both 0x7F and 0xFF have all seven level bits set and report no percentage.
+    val level = raw.toInt() and 0x7F
+    if (level > 100) return null
+    return BleBattery(level, (raw.toInt() and 0x80) != 0)
 }
