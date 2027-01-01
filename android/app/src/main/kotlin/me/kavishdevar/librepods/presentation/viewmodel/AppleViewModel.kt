@@ -34,10 +34,13 @@ import me.kavishdevar.librepods.core.bluetooth.att.ATTHandle
 import me.kavishdevar.librepods.core.data.StemAction
 import me.kavishdevar.librepods.core.data.heartrate.HeartRateSample
 import me.kavishdevar.librepods.core.data.recording.Recording
+import me.kavishdevar.librepods.core.devices.AirPodsSpecs
 import me.kavishdevar.librepods.core.devices.AppleDevice
 import me.kavishdevar.librepods.core.devices.AppleMetadata
 import me.kavishdevar.librepods.core.devices.AppleSettings
 import me.kavishdevar.librepods.core.devices.AppleState
+import me.kavishdevar.librepods.core.devices.BaseCapability
+import me.kavishdevar.librepods.core.devices.ConnectionState
 import me.kavishdevar.librepods.data.xposed.XposedRemotePrefProvider
 import me.kavishdevar.librepods.database.app.AppSettingsEntity
 import me.kavishdevar.librepods.database.app.AppStateEntity
@@ -51,6 +54,7 @@ data class AppleUiState(
     val state: AppleState = AppleState(),
     val settings: AppleSettings = AppleSettings(),
     val metadata: AppleMetadata = AppleMetadata(),
+    val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
 
     val appState: AppStateEntity = AppStateEntity(),
     val appSettings: AppSettingsEntity = AppSettingsEntity(),
@@ -62,7 +66,21 @@ data class AppleUiState(
     val heartRateSamples: List<HeartRateSample> = emptyList(),
 
     val heartRateRange: ClosedRange<Long>? = null,
-)
+) {
+    // Control values can be restored from cache while the device is offline.
+    val digitalCrownReversed: Boolean?
+        get() {
+            if (connectionState != ConnectionState.CONNECTED) return null
+            val spec = AirPodsSpecs.getSpec(metadata.model)
+            if (BaseCapability.DIGITAL_CROWN !in spec.baseCapabilities) return null
+            val value = state.controlStates[ControlCommandIdentifier.CROWN_ROTATION_DIRECTION]
+            return when (value?.singleOrNull()?.toInt()) {
+                0x01 -> true
+                0x02 -> false
+                else -> null
+            }
+        }
+}
 
 class AppleViewModel(
     private val device: AppleDevice,
@@ -90,13 +108,20 @@ class AppleViewModel(
             }
         }
 
+    private data class DeviceDetails(
+        val state: AppleState,
+        val settings: AppleSettings,
+        val metadata: AppleMetadata,
+        val connectionState: ConnectionState
+    )
+
     private val deviceDetails = combine(
         device.state,
         device.settings,
-        device.metadata
-    ) { state, settings, metadata ->
-        Triple(state, settings, metadata)
-    }
+        device.metadata,
+        device.connectionState,
+        ::DeviceDetails
+    )
 
     private val appData = combine(
         appDataRepository.state,
@@ -111,11 +136,12 @@ class AppleViewModel(
         billingManager.provider.isPremium,
         _heartRateRange,
         heartRateSamples
-    ) { (state, settings, metadata), (appState, appSettings), isPremium, heartRateRange, heartRateSamples ->
+    ) { details, (appState, appSettings), isPremium, heartRateRange, heartRateSamples ->
         AppleUiState(
-            state = state,
-            settings = settings,
-            metadata = metadata,
+            state = details.state,
+            settings = details.settings,
+            metadata = details.metadata,
+            connectionState = details.connectionState,
             isPremium = isPremium,
             vendorIdHook = XposedRemotePrefProvider.create().getBoolean(
                 "vendor_id_hook",
@@ -133,6 +159,7 @@ class AppleViewModel(
             state = device.state.value,
             settings = device.settings.value,
             metadata = device.metadata.value,
+            connectionState = device.connectionState.value,
             isPremium = billingManager.provider.isPremium.value,
             vendorIdHook = XposedRemotePrefProvider.create()
                 .getBoolean("vendor_id_hook", false)

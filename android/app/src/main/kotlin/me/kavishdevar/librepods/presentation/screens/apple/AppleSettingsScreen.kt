@@ -384,6 +384,20 @@ fun AppleSettingsScreen(
                 }
             }
 
+            uiState.digitalCrownReversed?.let { reversed ->
+                item(key = "spacer_digital_crown") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "digital_crown") {
+                    StyledToggle(
+                        label = stringResource(R.string.reverse_digital_crown),
+                        description = stringResource(R.string.reverse_digital_crown_description),
+                        checked = reversed,
+                        onCheckedChange = {
+                            setControlCommandBoolean(ControlCommandIdentifier.CROWN_ROTATION_DIRECTION, it)
+                        }
+                    )
+                }
+            }
+
             if (baseCapabilities.contains(BaseCapability.STEM_CONFIG)) {
                 item(key = "spacer_press_hold") {
                     Spacer(modifier = Modifier.height(16.dp))

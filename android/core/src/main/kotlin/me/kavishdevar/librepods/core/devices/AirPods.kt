@@ -439,6 +439,7 @@ object AirPodsSpecs {
             primaryImageRes = R.drawable.img_airpods_max_1_dark_grey, // TODO: handle color
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
+                BaseCapability.DIGITAL_CROWN,
             )
         ),
         AirPodsModel.AIRPODS_MAX_USBC to AirPodsSpec(
@@ -456,6 +457,7 @@ object AirPodsSpecs {
             primaryImageRes = R.drawable.img_airpods_max_1_dark_grey,
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
+                BaseCapability.DIGITAL_CROWN,
             )
         ),
         AirPodsModel.AIRPODS_MAX_2 to AirPodsSpec(
@@ -473,6 +475,7 @@ object AirPodsSpecs {
             primaryImageRes = R.drawable.img_airpods_max_2_black,
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
+                BaseCapability.DIGITAL_CROWN,
                 BaseCapability.CONVERSATION_AWARENESS,
                 BaseCapability.LOUD_SOUND_REDUCTION,
                 BaseCapability.ADAPTIVE_AUDIO,
@@ -517,5 +520,6 @@ enum class BaseCapability {
     ADAPTIVE_AUDIO,
     ADAPTIVE_VOLUME,
     SWIPE_FOR_VOLUME,
-    HRM
+    HRM,
+    DIGITAL_CROWN
 }
