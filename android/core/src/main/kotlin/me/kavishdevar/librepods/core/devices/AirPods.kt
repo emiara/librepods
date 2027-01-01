@@ -64,7 +64,7 @@ data class AirPodsSpec(
     val genericIconName: String = "AirPodsPro3",
     @DrawableRes val primaryImageRes: Int = R.drawable.img_airpods_pro_2_buds,
     @DrawableRes val caseImageRes: Int? = R.drawable.img_airpods_pro_2_case,
-    @RawRes val videoResId: Int = R.raw.airpods_pro_2_prox_loop,
+    @RawRes val videoResId: Int? = R.raw.airpods_pro_2_prox_loop,
     val baseCapabilities: Set<BaseCapability>,
 )
 
@@ -437,6 +437,8 @@ object AirPodsSpecs {
             ),
             genericIconName = "AirPodsMax",
             primaryImageRes = R.drawable.img_airpods_max_1_dark_grey, // TODO: handle color
+            caseImageRes = null,
+            videoResId = null,
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
             )
@@ -454,6 +456,8 @@ object AirPodsSpecs {
             ),
             genericIconName = "AirPodsMax",
             primaryImageRes = R.drawable.img_airpods_max_1_dark_grey,
+            caseImageRes = null,
+            videoResId = null,
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
             )
@@ -471,6 +475,8 @@ object AirPodsSpecs {
             ),
             genericIconName = "AirPodsMax",
             primaryImageRes = R.drawable.img_airpods_max_2_black,
+            caseImageRes = null,
+            videoResId = null,
             baseCapabilities = setOf(
                 BaseCapability.LISTENING_MODE,
                 BaseCapability.CONVERSATION_AWARENESS,

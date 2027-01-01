@@ -93,8 +93,8 @@ fun ProximityCardContent(
     settings: ProximityCardSettings,
 
     @DrawableRes primaryImageRes: Int = coreR.drawable.img_airpods_pro_3_buds,
-    @DrawableRes caseImageRes: Int? = null,
-    @RawRes videoResId: Int = coreR.raw.airpods_pro_2_prox_loop,
+    @DrawableRes caseImageRes: Int? = coreR.drawable.img_airpods_pro_3_case,
+    @RawRes videoResId: Int? = coreR.raw.airpods_pro_2_prox_loop,
 
     cardState: ProximityCardState,
     onConnect: () -> Unit,
@@ -125,7 +125,9 @@ fun ProximityCardContent(
 
     val context = LocalContext.current
 
-    val videoResId = remember(darkTheme) {
+    val themedVideoResId = remember(darkTheme, videoResId, settings.useVideo) {
+        if (!settings.useVideo || videoResId == null) return@remember null
+
         val config = Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                 if (darkTheme) Configuration.UI_MODE_NIGHT_YES
@@ -138,7 +140,7 @@ fun ProximityCardContent(
             context.resources.getResourceEntryName(videoResId),
             "raw",
             context.packageName
-        )
+        ).takeIf { it != 0 }
     }
 
     val draggableState = rememberDraggableState { delta ->
@@ -257,10 +259,10 @@ fun ProximityCardContent(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (settings.useVideo) {
+                        if (themedVideoResId != null) {
                             VideoBatteryLayout(
                                 batteryList = batteries,
-                                videoResId = videoResId,
+                                videoResId = themedVideoResId,
                                 surfaceColor = backgroundColor
                             )
                         } else {

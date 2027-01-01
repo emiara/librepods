@@ -11,6 +11,7 @@
     <string name="customize_adaptive_audio">Customize Adaptive Audio</string>
     <string name="adaptive_audio_description">Adaptive audio dynamically responds to your environment and cancels or allows external noise. You can customize Adaptive Audio to allow more or less noise.</string>
     <string name="buds">Buds</string>
+    <string name="headset">Headset</string>
     <string name="case_alt">Case</string>
     <string name="test">Test</string>
     <string name="name">Name</string>

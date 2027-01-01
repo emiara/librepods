@@ -73,7 +73,8 @@ fun BatteryView(
         verticalAlignment = Alignment.CenterVertically
     ) {
         val headsetBattery = batteryList.find { it.component == BatteryComponent.HEADSET }
-        if (headsetBattery != null) {
+        // The headset can be identified before its first battery report arrives.
+        if (caseImageRes == null || headsetBattery != null) {
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -83,15 +84,17 @@ fun BatteryView(
             ) {
                 Image(
                     bitmap = ImageBitmap.imageResource(primaryImageRes),
-                    contentDescription = "Headset",
-                    modifier = Modifier.fillMaxWidth()
+                    contentDescription = stringResource(R.string.headset),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
 
-                BatteryIndicator(
-                    battery = headsetBattery,
-                    surfaceColor = surfaceColor,
-                    showIcon = false
-                )
+                if (headsetBattery != null) {
+                    BatteryIndicator(
+                        battery = headsetBattery,
+                        surfaceColor = surfaceColor,
+                        showIcon = false
+                    )
+                }
             }
         } else {
             val left = batteryList.find { it.component == BatteryComponent.LEFT }
@@ -179,7 +182,7 @@ fun BatteryView(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        bitmap = ImageBitmap.imageResource(caseImageRes?: coreR.drawable.img_airpods_pro_3_case),
+                        bitmap = ImageBitmap.imageResource(caseImageRes),
                         contentDescription = stringResource(R.string.case_alt),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -245,7 +248,7 @@ fun BatteryViewHeadsetPreview() {
             BatteryView(
                 batteryList = fakeBatteryHeadset,
                 primaryImageRes = coreR.drawable.img_airpods_max_2_black,
-                caseImageRes = coreR.drawable.img_airpods_pro_2_case
+                caseImageRes = null
             )
         }
     }
