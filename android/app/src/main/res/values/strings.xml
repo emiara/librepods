@@ -333,6 +333,12 @@
     <string name="permission_description_bluetooth">Required to communicate with AirPods.</string>
     <string name="optional_permissions">Optional Permissions</string>
     <string name="notifications">Notifications</string>
+    <string name="low_battery_alerts">Low battery alerts</string>
+    <string name="low_battery_alerts_description" formatted="false">Warn when connected AirPods reach 20%, 10%, or 5% battery.</string>
+    <string name="low_battery_title">Low battery on %1$s</string>
+    <string name="low_battery_left">Left AirPod at %1$d%%</string>
+    <string name="low_battery_right">Right AirPod at %1$d%%</string>
+    <string name="low_battery_headset">%1$d%% remaining</string>
     <string name="permission_description_notification">Show battery status, alerts for high heart rate (on supported models), and more.</string>
     <string name="permission_description_phone">Respond to phone calls with head gestures.</string>
     <string name="permission_overlay">Display over other apps</string>

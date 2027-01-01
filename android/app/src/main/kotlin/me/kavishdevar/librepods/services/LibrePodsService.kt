@@ -98,6 +98,7 @@ class LibrePodsService: Service() {
     val devices = _devices.asStateFlow()
 
     private val serviceCoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val lowBatteryNotifications by lazy { LowBatteryNotifications(this, openAppPendingIntent()) }
 
     val irkMap = mutableMapOf<MacAddress, ByteArray>()
     val encKeyMap = mutableMapOf<MacAddress, ByteArray>()
@@ -556,6 +557,7 @@ class LibrePodsService: Service() {
                 }
 
                 observeAppleState(device)
+                serviceCoroutineScope.launch { lowBatteryNotifications.observe(device) }
                 observeAppleSettings(device)
                 observeAppleMetadata(device)
                 observeAppleMicrophoneFrames(device)
@@ -1036,18 +1038,16 @@ class LibrePodsService: Service() {
         }
     }
 
+    private fun openAppPendingIntent() = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     fun updateDeviceNotification(
         device: Device<*, *, *>
     ) {
         val notificationManager = getSystemService(NotificationManager::class.java)
-
-        val notificationIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pendingIntent = openAppPendingIntent()
 
         val notificationId = device.macAddress.toNotificationId()
 
