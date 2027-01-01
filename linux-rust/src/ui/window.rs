@@ -7,6 +7,7 @@ use crate::devices::enums::{
     NothingState,
 };
 use crate::ui::airpods::airpods_view;
+use crate::ui::battery_alerts::{self, LowBatteryTracker};
 use crate::ui::messages::BluetoothUIMessage;
 use crate::ui::nothing::nothing_view;
 use crate::utils::{MyTheme, get_app_settings_path, get_devices_path};
@@ -76,6 +77,8 @@ pub struct App {
     selected_device_type: Option<DeviceType>,
     tray_text_mode: bool,
     stem_control: bool,
+    low_battery_alerts: bool,
+    battery_trackers: HashMap<String, LowBatteryTracker>,
 }
 
 pub struct BluetoothState {
@@ -108,6 +111,7 @@ pub enum Message {
     StateChanged(String, DeviceState),
     TrayTextModeChanged(bool), // yes, I know I should add all settings to a struct, but I'm lazy
     StemControlChanged(bool),
+    LowBatteryAlertsChanged(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -166,6 +170,10 @@ impl App {
             .and_then(|v| v.get("stem_control").cloned())
             .and_then(|s| serde_json::from_value(s).ok())
             .unwrap_or(false);
+        let low_battery_alerts = settings
+            .as_ref()
+            .and_then(|s| s.get("low_battery_alerts")?.as_bool())
+            .unwrap_or(true);
 
         let bluetooth_state = BluetoothState::new();
 
@@ -217,6 +225,8 @@ impl App {
                 device_managers,
                 tray_text_mode,
                 stem_control,
+                low_battery_alerts,
+                battery_trackers: HashMap::new(),
             },
             Task::batch(vec![open_task, wait_task]),
         )
@@ -224,6 +234,39 @@ impl App {
 
     fn title(&self, _id: window::Id) -> String {
         "LibrePods".to_string()
+    }
+
+    fn save_settings(&self) {
+        let path = get_app_settings_path();
+        let settings = serde_json::json!({
+            "theme": self.selected_theme,
+            "tray_text_mode": self.tray_text_mode,
+            "stem_control": self.stem_control,
+            "low_battery_alerts": self.low_battery_alerts,
+        });
+        if let Some(parent) = path.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            error!("Could not create settings directory: {error}");
+            return;
+        }
+        if let Err(error) = std::fs::write(path, settings.to_string()) {
+            error!("Could not save settings: {error}");
+        }
+    }
+
+    fn low_battery_notification(&mut self, mac: &str) -> Task<Message> {
+        if !self.low_battery_alerts {
+            return Task::none();
+        }
+        let Some(DeviceState::AirPods(state)) = self.device_states.get(mac) else {
+            return Task::none();
+        };
+        let tracker = self.battery_trackers.entry(mac.to_owned()).or_default();
+        let Some(reading) = tracker.update(&state.battery) else {
+            return Task::none();
+        };
+        battery_alerts::notify(mac, &state.device_name, reading).discard()
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -248,18 +291,7 @@ impl App {
             }
             Message::ThemeSelected(theme) => {
                 self.selected_theme = theme;
-                let app_settings_path = get_app_settings_path();
-                let settings = serde_json::json!({
-                    "theme": self.selected_theme,
-                    "tray_text_mode": self.tray_text_mode,
-                    "stem_control": self.stem_control,
-                });
-                debug!(
-                    "Writing settings to {}: {}",
-                    app_settings_path.to_str().unwrap(),
-                    settings
-                );
-                std::fs::write(app_settings_path, settings.to_string()).ok();
+                self.save_settings();
                 Task::none()
             }
             Message::CopyToClipboard(data) => iced::clipboard::write(data),
@@ -303,47 +335,35 @@ impl App {
                             self.bluetooth_state.connected_devices.push(mac.clone());
                         }
 
-                        // self.device_states.insert(mac.clone(), DeviceState::AirPods(AirPodsState {
-                        //     conversation_awareness_enabled: false,
-                        // }));
-
-                        let type_ = {
+                        let saved_device = {
                             let devices_json = std::fs::read_to_string(get_devices_path())
                                 .unwrap_or_else(|e| {
                                     error!("Failed to read devices file: {}", e);
                                     "{}".to_string()
                                 });
-                            let devices_list: HashMap<String, DeviceData> =
+                            let mut devices_list: HashMap<String, DeviceData> =
                                 serde_json::from_str(&devices_json).unwrap_or_else(|e| {
                                     error!("Deserialization failed: {}", e);
                                     HashMap::new()
                                 });
-                            devices_list.get(&mac).map(|d| d.type_.clone())
+                            devices_list.remove(&mac)
                         };
-                        match type_ {
-                            Some(DeviceType::AirPods) => {
-                                let device_managers = self.device_managers.blocking_read();
-                                let device_manager = device_managers.get(&mac).unwrap();
-                                let aacp_manager = device_manager.get_aacp().unwrap();
-                                let aacp_manager_state = aacp_manager.state.clone();
-                                let state = aacp_manager_state.blocking_lock();
-                                debug!("AACP manager found for AirPods device {}", mac);
-                                let device_name = {
-                                    let devices_json = std::fs::read_to_string(get_devices_path())
-                                        .unwrap_or_else(|e| {
-                                            error!("Failed to read devices file: {}", e);
-                                            "{}".to_string()
-                                        });
-                                    let devices_list: HashMap<String, DeviceData> =
-                                        serde_json::from_str(&devices_json).unwrap_or_else(|e| {
-                                            error!("Deserialization failed: {}", e);
-                                            HashMap::new()
-                                        });
-                                    devices_list
-                                        .get(&mac)
-                                        .map(|d| d.name.clone())
-                                        .unwrap_or_else(|| "Unknown Device".to_string())
+                        match saved_device.as_ref().map(|d| &d.type_) {
+                            // On first connection, AACP can report battery before devices.json is saved.
+                            Some(DeviceType::AirPods) | None => {
+                                let Some(aacp_manager) = self
+                                    .device_managers
+                                    .blocking_read()
+                                    .get(&mac)
+                                    .and_then(DeviceManagers::get_aacp)
+                                else {
+                                    return wait_task;
                                 };
+                                let state = aacp_manager.state.blocking_lock();
+                                debug!("AACP manager found for AirPods device {}", mac);
+                                let device_name = saved_device
+                                    .map(|device| device.name)
+                                    .unwrap_or_else(|| "AirPods".to_string());
                                 self.device_states.insert(mac.clone(), DeviceState::AirPods(AirPodsState {
                                     device_name,
                                     battery: state.battery_info.clone(),
@@ -400,10 +420,10 @@ impl App {
                                     }),
                                 );
                             }
-                            _ => {}
                         }
 
-                        Task::batch(vec![wait_task])
+                        // The initial battery report can arrive before the UI subscribes.
+                        Task::batch([wait_task, self.low_battery_notification(&mac)])
                     }
                     BluetoothUIMessage::DeviceDisconnected(mac) => {
                         let ui_rx = Arc::clone(&self.ui_rx);
@@ -415,6 +435,7 @@ impl App {
                             .retain(|device| device != &mac);
 
                         self.device_states.remove(&mac);
+                        self.battery_trackers.remove(&mac);
 
                         if matches!(&self.selected_tab, Tab::Device(selected_mac) if selected_mac == &mac) {
                             self.selected_tab = Tab::Device("none".to_string());
@@ -515,6 +536,7 @@ impl App {
                                 {
                                     state.battery = battery_info;
                                     debug!("Updated battery info for {}: {:?}", mac, state.battery);
+                                    return Task::batch([wait_task, self.low_battery_notification(&mac)]);
                                 }
                             }
                             _ => {}
@@ -626,34 +648,18 @@ impl App {
             }
             Message::TrayTextModeChanged(is_enabled) => {
                 self.tray_text_mode = is_enabled;
-                let app_settings_path = get_app_settings_path();
-                let settings = serde_json::json!({
-                    "theme": self.selected_theme,
-                    "tray_text_mode": self.tray_text_mode,
-                    "stem_control": self.stem_control,
-                });
-                debug!(
-                    "Writing settings to {}: {}",
-                    app_settings_path.to_str().unwrap(),
-                    settings
-                );
-                std::fs::write(app_settings_path, settings.to_string()).ok();
+                self.save_settings();
                 Task::none()
             }
             Message::StemControlChanged(is_enabled) => {
                 self.stem_control = is_enabled;
-                let app_settings_path = get_app_settings_path();
-                let settings = serde_json::json!({
-                    "theme": self.selected_theme,
-                    "tray_text_mode": self.tray_text_mode,
-                    "stem_control": self.stem_control,
-                });
-                debug!(
-                    "Writing settings to {}: {}",
-                    app_settings_path.to_str().unwrap(),
-                    settings
-                );
-                std::fs::write(app_settings_path, settings.to_string()).ok();
+                self.save_settings();
+                Task::none()
+            }
+            Message::LowBatteryAlertsChanged(is_enabled) => {
+                self.low_battery_alerts = is_enabled;
+                self.battery_trackers.clear();
+                self.save_settings();
                 Task::none()
             }
         }
@@ -927,45 +933,12 @@ impl App {
                             }
                         }
                         Tab::Settings => {
-                            let tray_text_mode_toggle = container(
-                                row![
-                                    column![
-                                        text("Use text in tray").size(16),
-                                        text("Use text for battery status in tray instead of a progress bar.").size(12).style(
-                                            |theme: &Theme| {
-                                                let mut style = text::Style::default();
-                                                style.color = Some(theme.palette().text.scale_alpha(0.7));
-                                                style
-                                            }
-                                        ).width(Length::Fill)
-                                    ].width(Length::Fill),
-                                    toggler(self.tray_text_mode)
-                                        .on_toggle(move |is_enabled| {
-                                            Message::TrayTextModeChanged(is_enabled)
-                                        })
-                                    .spacing(0)
-                                    .size(20)
-                                    ]
-                                        .align_y(Center)
-                                        .spacing(12)
-                                    )
-                                        .padding(Padding{
-                                            top: 5.0,
-                                            bottom: 5.0,
-                                            left: 18.0,
-                                            right: 18.0,
-                                        })
-                                        .style(
-                                            |theme: &Theme| {
-                                                let mut style = container::Style::default();
-                                                style.background = Some(Background::Color(theme.palette().primary.scale_alpha(0.1)));
-                                                let mut border = Border::default();
-                                                border.color = theme.palette().primary.scale_alpha(0.5);
-                                                style.border = border.rounded(16);
-                                                style
-                                            }
-                                        )
-                                    .align_y(Center);
+                            let tray_text_mode_toggle = settings_toggle(
+                                "Use text in tray",
+                                "Use text for battery status in tray instead of a progress bar.",
+                                self.tray_text_mode,
+                                Message::TrayTextModeChanged,
+                            );
 
                             let appearance_settings_col = column![
                                 container(
@@ -1055,46 +1028,18 @@ impl App {
                                 ]
                                 .spacing(12);
 
-                            let stem_control_value = self.stem_control;
-                            let stem_control_toggle = container(
-                                row![
-                                    column![
-                                        text("Stem press track control").size(16),
-                                        text("Double press = next track, triple press = previous track. Disable if your environment handles AirPods AVRCP commands natively.").size(12).style(
-                                            |theme: &Theme| {
-                                                let mut style = text::Style::default();
-                                                style.color = Some(theme.palette().text.scale_alpha(0.7));
-                                                style
-                                            }
-                                        ).width(Length::Fill)
-                                    ].width(Length::Fill),
-                                    toggler(stem_control_value)
-                                        .on_toggle(move |is_enabled| {
-                                            Message::StemControlChanged(is_enabled)
-                                        })
-                                    .spacing(0)
-                                    .size(20)
-                                    ]
-                                        .align_y(Center)
-                                        .spacing(12)
-                                    )
-                                        .padding(Padding{
-                                            top: 5.0,
-                                            bottom: 5.0,
-                                            left: 18.0,
-                                            right: 18.0,
-                                        })
-                                        .style(
-                                            |theme: &Theme| {
-                                                let mut style = container::Style::default();
-                                                style.background = Some(Background::Color(theme.palette().primary.scale_alpha(0.1)));
-                                                let mut border = Border::default();
-                                                border.color = theme.palette().primary.scale_alpha(0.5);
-                                                style.border = border.rounded(16);
-                                                style
-                                            }
-                                        )
-                                    .align_y(Center);
+                            let stem_control_toggle = settings_toggle(
+                                "Stem press track control",
+                                "Double press = next track, triple press = previous track. Disable if your environment handles AirPods AVRCP commands natively.",
+                                self.stem_control,
+                                Message::StemControlChanged,
+                            );
+                            let low_battery_toggle = settings_toggle(
+                                "Low battery alerts",
+                                "Show a desktop notification when your AirPods reach 20%, 10%, or 5% battery.",
+                                self.low_battery_alerts,
+                                Message::LowBatteryAlertsChanged,
+                            );
 
                             let controls_settings_col = column![
                                 container(
@@ -1112,11 +1057,12 @@ impl App {
                                     left: 18.0,
                                     right: 18.0,
                                 }),
-                                stem_control_toggle
+                                stem_control_toggle,
+                                low_battery_toggle,
                             ]
                             .spacing(12);
 
-                            container(
+                            container(scrollable(
                                 column![
                                     appearance_settings_col,
                                     Space::new().height(Length::from(20)),
@@ -1124,7 +1070,7 @@ impl App {
                                     Space::new().height(Length::from(20)),
                                     controls_settings_col,
                                 ]
-                            )
+                            ))
                                 .padding(20)
                                 .width(Length::Fill)
                                 .height(Length::Fill)
@@ -1303,6 +1249,41 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         window::close_events().map(Message::WindowClosed)
     }
+}
+
+fn settings_toggle(
+    title: &'static str,
+    description: &'static str,
+    enabled: bool,
+    on_toggle: fn(bool) -> Message,
+) -> Element<'static, Message> {
+    container(
+        row![
+            column![
+                text(title).size(16),
+                text(description)
+                    .size(12)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(theme.palette().text.scale_alpha(0.7)),
+                    })
+                    .width(Length::Fill),
+            ]
+            .width(Length::Fill),
+            toggler(enabled).on_toggle(on_toggle).spacing(0).size(20)
+        ]
+        .align_y(Center)
+        .spacing(12),
+    )
+    .padding([5, 18])
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().primary.scale_alpha(0.1))),
+        border: Border::default()
+            .color(theme.palette().primary.scale_alpha(0.5))
+            .rounded(16),
+        ..Default::default()
+    })
+    .align_y(Center)
+    .into()
 }
 
 async fn wait_for_message(ui_rx: Arc<Mutex<UnboundedReceiver<BluetoothUIMessage>>>) -> Message {

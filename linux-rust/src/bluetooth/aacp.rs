@@ -238,7 +238,7 @@ pub enum AudioSourceType {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BatteryComponent {
     Headphone = 1,
     Left = 4,
@@ -540,7 +540,7 @@ impl AACPManager {
                         },
                         level: payload[base_index + 2],
                         status: match payload[base_index + 3] {
-                            0x01 => BatteryStatus::Charging,
+                            0x01 | 0x05 => BatteryStatus::Charging, // Includes optimized charging.
                             0x02 => BatteryStatus::NotCharging,
                             0x04 => BatteryStatus::Disconnected,
                             _ => {
